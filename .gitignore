@@ -1,4 +1,4 @@
 build/
-packages/
-loom.lock.luau
+.lpm/
+pkg.lock.luau
 .DS_Store

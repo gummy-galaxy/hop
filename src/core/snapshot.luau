@@ -44,7 +44,11 @@ local function build(worktrees: { types.Worktree }, pullRequests: { types.PullRe
 		end
 		return left.repository < right.repository
 	end)
-	return { generatedAt = generatedAt, entries = entries, pullRequests = unmatched }
+	return {
+		generatedAt = generatedAt,
+		entries = entries,
+		pullRequests = unmatched,
+	}
 end
 
 local function repositoryName(worktree: types.Worktree): string
@@ -57,30 +61,16 @@ end
 
 -- Repositories without an `origin/HEAD` fall back to the conventional default branch names.
 local function isDefaultBranch(worktree: types.Worktree): boolean
-	local branch = worktree.branch
-	if branch == nil then
+	if worktree.branch == nil then
 		return false
 	elseif worktree.defaultBranch then
-		return branch == worktree.defaultBranch
+		return worktree.branch == worktree.defaultBranch
 	end
-	return branch == "main" or branch == "master"
-end
-
-local function pullRequestJson(pullRequest: types.PullRequest): json.Object
-	return {
-		repository = pullRequest.repository,
-		number = pullRequest.number,
-		title = pullRequest.title,
-		url = pullRequest.url,
-		branch = pullRequest.branch,
-		state = pullRequest.state,
-		draft = pullRequest.draft,
-		author = pullRequest.author,
-	}
+	return worktree.branch == "main" or worktree.branch == "master"
 end
 
 -- `activity` adds each worktree's last use, which changes too often to cache.
-local function entriesToJson(entries: { Entry }, activity: ((types.Worktree) -> number)?): json.Array
+local function entriesToJson(entries: { Entry }, activity: ((worktree: types.Worktree) -> number)?): json.Array
 	local worktrees: json.Array = {}
 	for _, entry in entries do
 		local worktree = entry.worktree
@@ -90,6 +80,19 @@ local function entriesToJson(entries: { Entry }, activity: ((types.Worktree) -> 
 			remote = worktree.repository,
 			defaultBranch = worktree.defaultBranch,
 		}
+		local pr: json.Object? = nil
+		if entry.pullRequest then
+			pr = {
+				repository = entry.pullRequest.repository,
+				number = entry.pullRequest.number,
+				title = entry.pullRequest.title,
+				url = entry.pullRequest.url,
+				branch = entry.pullRequest.branch,
+				state = entry.pullRequest.state,
+				draft = entry.pullRequest.draft,
+				author = entry.pullRequest.author,
+			}
+		end
 		local item: json.Object = {
 			repository = repository,
 			path = tostring(worktree.path),
@@ -98,17 +101,27 @@ local function entriesToJson(entries: { Entry }, activity: ((types.Worktree) -> 
 			primary = worktree.primary,
 			onDefaultBranch = isDefaultBranch(worktree),
 			lastActivity = if activity then activity(worktree) else nil,
-			pr = if entry.pullRequest then pullRequestJson(entry.pullRequest) else nil,
+			pr = pr,
 		}
 		table.insert(worktrees, item)
 	end
 	return worktrees
 end
 
-local function toJson(snapshot: Snapshot, activity: ((types.Worktree) -> number)?): json.Object
+local function toJson(snapshot: Snapshot, activity: ((worktree: types.Worktree) -> number)?): json.Object
 	local pullRequests: json.Array = {}
 	for _, pullRequest in snapshot.pullRequests do
-		table.insert(pullRequests, pullRequestJson(pullRequest))
+		local pullRequestItem: json.Object = {
+			repository = pullRequest.repository,
+			number = pullRequest.number,
+			title = pullRequest.title,
+			url = pullRequest.url,
+			branch = pullRequest.branch,
+			state = pullRequest.state,
+			draft = pullRequest.draft,
+			author = pullRequest.author,
+		}
+		table.insert(pullRequests, pullRequestItem)
 	end
 	return {
 		generatedAt = snapshot.generatedAt,
@@ -201,7 +214,11 @@ local function fromJson(value: json.Value): Snapshot?
 			table.insert(unmatched, pullRequest)
 		end
 	end
-	return { generatedAt = generatedAt, entries = entries, pullRequests = unmatched }
+	return {
+		generatedAt = generatedAt,
+		entries = entries,
+		pullRequests = unmatched,
+	}
 end
 
 return table.freeze({

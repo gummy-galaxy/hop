@@ -53,13 +53,22 @@ local function parseIsoTimestamp(value: string): number?
 	if not year then
 		return nil
 	end
+	local yearNumber = tonumber(year)
+	local monthNumber = tonumber(month)
+	local dayNumber = tonumber(day)
+	local hourNumber = tonumber(hour)
+	local minuteNumber = tonumber(minute)
+	local secondNumber = tonumber(second)
+	if not (yearNumber and monthNumber and dayNumber and hourNumber and minuteNumber and secondNumber) then
+		return nil
+	end
 	return os.time({
-		year = tonumber(year) :: number,
-		month = tonumber(month) :: number,
-		day = tonumber(day) :: number,
-		hour = tonumber(hour) :: number,
-		min = tonumber(minute) :: number,
-		sec = tonumber(second) :: number,
+		year = yearNumber,
+		month = monthNumber,
+		day = dayNumber,
+		hour = hourNumber,
+		min = minuteNumber,
+		sec = secondNumber,
 	})
 end
 
@@ -83,7 +92,11 @@ local function messagesFactory(filepath: path.Pathlike): () -> () -> types.Messa
 				local text = if message then textFromValue(message.content) else nil
 				if type(role) == "string" and text and text ~= "" then
 					local timestamp = if object and type(object.timestamp) == "string" then object.timestamp else nil
-					return { role = role, text = text, timestamp = timestamp }
+					return {
+						role = role,
+						text = text,
+						timestamp = timestamp,
+					}
 				end
 			end
 			return nil

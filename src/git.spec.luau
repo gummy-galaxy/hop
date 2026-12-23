@@ -5,11 +5,6 @@ local system = require("@std/system")
 local test = require("@std/test")
 
 local git = require("@root/git")
-local types = require("@root/types")
-
-local function successful(stdout: string): types.CommandResult
-	return { ok = true, exitCode = 0, stdout = stdout, stderr = "" }
-end
 
 local function fixture(): (path.Path, path.Path, path.Path)
 	local root = path.join(system.tmpdir(), `hop-git-{process.pid()}`)
@@ -33,13 +28,26 @@ test.case("discovery skips excluded and over-depth repositories but includes lin
 		runner = function(argv)
 			calls += 1
 			if argv[6] == "origin" then
-				return successful("git@github.com:example/widgets.git\n")
+				return {
+					ok = true,
+					exitCode = 0,
+					stdout = "git@github.com:example/widgets.git\n",
+					stderr = "",
+				}
 			elseif argv[4] == "symbolic-ref" then
-				return successful("origin/main\n")
+				return {
+					ok = true,
+					exitCode = 0,
+					stdout = "origin/main\n",
+					stderr = "",
+				}
 			end
-			return successful(
-				`worktree {primary}\nHEAD abc\nbranch refs/heads/main\n\nworktree {linked}\nHEAD def\nbranch refs/heads/feature/hop\n`
-			)
+			return {
+				ok = true,
+				exitCode = 0,
+				stdout = `worktree {primary}\nHEAD abc\nbranch refs/heads/main\n\nworktree {linked}\nHEAD def\nbranch refs/heads/feature/hop\n`,
+				stderr = "",
+			}
 		end,
 	})
 	assert.eq(calls, 3)
@@ -63,9 +71,19 @@ test.case("discovery leaves the default branch unknown without origin/HEAD", fun
 	local worktrees = git.discover({ root }, {
 		runner = function(argv)
 			if argv[4] == "symbolic-ref" then
-				return { ok = false, exitCode = 1, stdout = "", stderr = "" }
+				return {
+					ok = false,
+					exitCode = 1,
+					stdout = "",
+					stderr = "",
+				}
 			end
-			return successful(`worktree {primary}\nHEAD abc\nbranch refs/heads/main\n`)
+			return {
+				ok = true,
+				exitCode = 0,
+				stdout = `worktree {primary}\nHEAD abc\nbranch refs/heads/main\n`,
+				stderr = "",
+			}
 		end,
 	})
 	assert.eq(#worktrees, 1)
@@ -108,9 +126,19 @@ test.case("discovery caps primary repositories", function(assert)
 		maxPrimaries = 1,
 		runner = function(argv)
 			if argv[6] == "origin" then
-				return successful("https://github.com/example/limited.git")
+				return {
+					ok = true,
+					exitCode = 0,
+					stdout = "https://github.com/example/limited.git",
+					stderr = "",
+				}
 			end
-			return successful(`worktree {path.join(root, "a")}\nbranch refs/heads/main\n`)
+			return {
+				ok = true,
+				exitCode = 0,
+				stdout = `worktree {path.join(root, "a")}\nbranch refs/heads/main\n`,
+				stderr = "",
+			}
 		end,
 	})
 	assert.eq(#worktrees, 1)

@@ -28,7 +28,7 @@ type RecentItem = render.RecentItem
 export type Dependencies = {
 	runner: types.CommandRunner?,
 	input: (() -> string?)?,
-	write: ((string) -> ())?,
+	write: ((text: string) -> ())?,
 	homeDirectory: path.Pathlike?,
 	loadSessions: (() -> { types.Session })?,
 	loadWorktrees: (() -> { types.Worktree })?,
@@ -42,7 +42,7 @@ export type Dependencies = {
 type Resolved = {
 	runner: types.CommandRunner,
 	input: () -> string?,
-	write: (string) -> (),
+	write: (text: string) -> (),
 	homeDirectory: string,
 	loadWorktrees: () -> { types.Worktree },
 	loadSessions: () -> { types.Session },
@@ -124,7 +124,10 @@ local function createParsers(): Parsers
 
 	command("help"):add("command", "positional", { help = "Command to describe" })
 
-	return { root = root, commands = commands }
+	return {
+		root = root,
+		commands = commands,
+	}
 end
 
 -- A leading word that is not a command is an expression for `hop go`.
@@ -133,7 +136,10 @@ local function withDefaultCommand(args: { string }): { string }
 	if first == nil or first:sub(1, 1) == "-" or COMMAND_HELP[first] then
 		return args
 	end
-	return { "go", table.unpack(args) }
+	return {
+		"go",
+		table.unpack(args),
+	}
 end
 
 local function rootHelp(parser: cli.Parser): string
@@ -162,14 +168,6 @@ local function recentOptions(parser: cli.Parser): RecentOptions
 		limit = limit,
 		repository = parser:get("repo"),
 		agent = agent,
-		json = parser:has("json"),
-	}
-end
-
-local function listOptions(parser: cli.Parser): ListOptions
-	return {
-		refresh = parser:has("refresh"),
-		pullRequests = not parser:has("no-pr"),
 		json = parser:has("json"),
 	}
 end
@@ -312,31 +310,14 @@ local function attachPullRequests(items: { RecentItem }, runner: types.CommandRu
 			table.insert(worktrees, item.worktree)
 		end
 	end
-	local pullRequests = github.indexPullRequests((github.listPullRequests(worktrees, runner)))
+	local listed = github.listPullRequests(worktrees, runner)
+	local pullRequests = github.indexPullRequests(listed)
 	for _, item in items do
 		local worktree = item.worktree
 		if worktree and worktree.repository and worktree.branch then
 			item.pullRequest = pullRequests[github.pullRequestKey(worktree.repository, worktree.branch)]
 		end
 	end
-end
-
-local function itemJson(item: RecentItem): json.Object
-	local session = item.session
-	local worktree = item.worktree
-	return {
-		agent = session.agent,
-		id = session.id,
-		title = session.title,
-		directory = if worktree then tostring(worktree.path) else session.directory,
-		branch = if worktree then worktree.branch else session.branchAtSessionTime,
-		repository = if worktree then worktree.repository else nil,
-		pullRequest = if item.pullRequest then item.pullRequest.number else nil,
-		pullRequestUrl = if item.pullRequest then item.pullRequest.url else nil,
-		updatedAt = session.updatedAt,
-		needsAttention = session.needsAttention,
-		filesChanged = session.filesChanged,
-	}
 end
 
 local function itemWorktree(item: RecentItem): types.Worktree?
@@ -358,7 +339,7 @@ local function selectItem(
 	items: { RecentItem },
 	query: string?,
 	input: () -> string?,
-	write: (string) -> ()
+	write: (text: string) -> ()
 ): RecentItem?
 	if query == nil then
 		return render.choose(items, input, write)
@@ -572,7 +553,11 @@ local function execute(args: { string }, options: Dependencies?)
 	if command == "go" then
 		go(deps, parser:variadics())
 	elseif command == "list" then
-		list(deps, listOptions(parser))
+		list(deps, {
+			refresh = parser:has("refresh"),
+			pullRequests = not parser:has("no-pr"),
+			json = parser:has("json"),
+		})
 	elseif command == "recent" then
 		local selectedOptions = recentOptions(parser)
 		local items = filteredRecent(recentItems(deps.loadSessions(), deps.loadWorktrees()), selectedOptions)
@@ -580,7 +565,20 @@ local function execute(args: { string }, options: Dependencies?)
 		if selectedOptions.json then
 			local values: { json.Value } = {}
 			for _, item in items do
-				table.insert(values, itemJson(item))
+				local entry: json.Object = {
+					agent = item.session.agent,
+					id = item.session.id,
+					title = item.session.title,
+					directory = if item.worktree then tostring(item.worktree.path) else item.session.directory,
+					branch = if item.worktree then item.worktree.branch else item.session.branchAtSessionTime,
+					repository = if item.worktree then item.worktree.repository else nil,
+					pullRequest = if item.pullRequest then item.pullRequest.number else nil,
+					pullRequestUrl = if item.pullRequest then item.pullRequest.url else nil,
+					updatedAt = item.session.updatedAt,
+					needsAttention = item.session.needsAttention,
+					filesChanged = item.session.filesChanged,
+				}
+				table.insert(values, entry)
 			end
 			deps.write(json.serialize(values, true))
 		else

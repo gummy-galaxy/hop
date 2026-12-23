@@ -20,7 +20,8 @@ local Cursor = {}
 local function decodeUri(value: string): string
 	local result = value:match("^file://localhost(/.*)$") or value:match("^file://(/.*)$") or value
 	local decoded = result:gsub("%%(%x%x)", function(hex)
-		return string.char(tonumber(hex, 16) :: number)
+		local code = tonumber(hex, 16)
+		return if code then string.char(code) else `%{hex}`
 	end)
 	-- Windows URIs carry the drive after a slash, as in `file:///c:/src`.
 	return decoded:match("^/(%a:/.*)$") or decoded
@@ -41,10 +42,10 @@ local function workspaceDirectory(storage: path.Pathlike, workspaceId: string): 
 	return if type(raw) == "string" then decodeUri(raw) else nil
 end
 
-local function trackedContext(header: json.Object, workspaceDirectory: string?): (string?, string?)
+local function trackedContext(header: json.Object, fallbackDirectory: string?): (string?, string?)
 	local repositories = json.asArray(header.trackedGitRepos)
 	if not repositories then
-		return workspaceDirectory, nil
+		return fallbackDirectory, nil
 	end
 	local selectedDirectory: string? = nil
 	local selectedBranch: string? = nil
@@ -67,7 +68,7 @@ local function trackedContext(header: json.Object, workspaceDirectory: string?):
 			end
 		end
 	end
-	return selectedDirectory or workspaceDirectory, selectedBranch
+	return selectedDirectory or fallbackDirectory, selectedBranch
 end
 
 -- Cursor keeps its data where VS Code does on each platform.
@@ -79,12 +80,14 @@ function Cursor.userDirectory(
 	if system == "macos" then
 		return path.join(home, "Library", "Application Support", "Cursor", "User")
 	elseif system == "windows" then
-		local appData = environment.APPDATA
-		local roaming = if appData and appData ~= "" then path.parse(appData) else path.join(home, "AppData", "Roaming")
+		local roaming = if type(environment.APPDATA) == "string" and environment.APPDATA ~= ""
+			then path.parse(environment.APPDATA)
+			else path.join(home, "AppData", "Roaming")
 		return path.join(roaming, "Cursor", "User")
 	end
-	local configHome = environment.XDG_CONFIG_HOME
-	local config = if configHome and configHome ~= "" then path.parse(configHome) else path.join(home, ".config")
+	local config = if type(environment.XDG_CONFIG_HOME) == "string" and environment.XDG_CONFIG_HOME ~= ""
+		then path.parse(environment.XDG_CONFIG_HOME)
+		else path.join(home, ".config")
 	return path.join(config, "Cursor", "User")
 end
 

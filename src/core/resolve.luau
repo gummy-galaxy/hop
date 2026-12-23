@@ -30,17 +30,31 @@ local function parse(value: string): Expression
 		repository, number = trimmed:match(`^({REPOSITORY})#(%d+)$`)
 	end
 	if repository and number then
-		return { kind = "pullRequest", number = assert(tonumber(number)), repository = repository }
+		return {
+			kind = "pullRequest",
+			number = assert(tonumber(number)),
+			repository = repository,
+		}
 	end
 	local repositoryName, nameNumber = trimmed:match(`^({NAME})#(%d+)$`)
 	if repositoryName and nameNumber then
-		return { kind = "pullRequest", number = assert(tonumber(nameNumber)), repositoryName = repositoryName }
+		return {
+			kind = "pullRequest",
+			number = assert(tonumber(nameNumber)),
+			repositoryName = repositoryName,
+		}
 	end
 	local bare = trimmed:match("^#(%d+)$")
 	if bare then
-		return { kind = "pullRequest", number = assert(tonumber(bare)) }
+		return {
+			kind = "pullRequest",
+			number = assert(tonumber(bare)),
+		}
 	end
-	return { kind = "query", text = trimmed }
+	return {
+		kind = "query",
+		text = trimmed,
+	}
 end
 
 local function repositoryMatches(expression: Expression, repository: string): boolean
@@ -75,11 +89,14 @@ local function resolvePullRequest(value: snapshot.Snapshot, expression: Expressi
 			table.insert(pullRequests, pullRequest)
 		end
 	end
-	return { entries = entries, pullRequests = pullRequests }
+	return {
+		entries = entries,
+		pullRequests = pullRequests,
+	}
 end
 
 -- Seconds since the epoch that a worktree was last used; higher sorts first.
-export type Activity = (types.Worktree) -> number
+export type Activity = (worktree: types.Worktree) -> number
 
 -- A query word that matches worktrees on their repository's default branch.
 local DEFAULT_KEYWORD = "default"
@@ -105,15 +122,14 @@ local function titleMatches(pullRequest: types.PullRequest?, word: string): bool
 end
 
 local function entryMatches(entry: snapshot.Entry, word: string): boolean
-	local worktree = entry.worktree
-	if word == DEFAULT_KEYWORD and snapshot.isDefaultBranch(worktree) then
+	if word == DEFAULT_KEYWORD and snapshot.isDefaultBranch(entry.worktree) then
 		return true
 	end
 	local fields = {
-		worktree.branch or "",
-		paths.basename(worktree.path),
-		worktree.repository or "",
-		snapshot.repositoryName(worktree),
+		entry.worktree.branch or "",
+		paths.basename(entry.worktree.path),
+		entry.worktree.repository or "",
+		snapshot.repositoryName(entry.worktree),
 	}
 	for _, field in fields do
 		if field:lower():find(word, 1, true) then
@@ -125,12 +141,11 @@ end
 
 -- A query naming a repository puts that repository's default-branch checkout first.
 local function namesDefaultCheckout(entry: snapshot.Entry, queryWords: { string }): boolean
-	local worktree = entry.worktree
-	if not snapshot.isDefaultBranch(worktree) then
+	if not snapshot.isDefaultBranch(entry.worktree) then
 		return false
 	end
-	local name = snapshot.repositoryName(worktree):lower()
-	local repository = if worktree.repository then worktree.repository:lower() else nil
+	local name = snapshot.repositoryName(entry.worktree):lower()
+	local repository = if entry.worktree.repository then entry.worktree.repository:lower() else nil
 	for _, word in queryWords do
 		if word == name or word == repository then
 			return true
@@ -140,8 +155,7 @@ local function namesDefaultCheckout(entry: snapshot.Entry, queryWords: { string 
 end
 
 local function isExactBranch(entry: snapshot.Entry, normalized: string): boolean
-	local branch = entry.worktree.branch
-	return branch ~= nil and branch:lower() == normalized
+	return entry.worktree.branch ~= nil and entry.worktree.branch:lower() == normalized
 end
 
 local function sortEntries(entries: { snapshot.Entry }, queryWords: { string }, activity: Activity)
@@ -200,7 +214,10 @@ local function resolveQuery(value: snapshot.Snapshot, text: string, activity: Ac
 			table.insert(pullRequests, pullRequest)
 		end
 	end
-	return { entries = entries, pullRequests = pullRequests }
+	return {
+		entries = entries,
+		pullRequests = pullRequests,
+	}
 end
 
 export type CheckoutTarget = {
@@ -217,9 +234,14 @@ local function checkoutTarget(
 ): CheckoutTarget?
 	if expression.kind ~= "pullRequest" then
 		return nil
-	elseif expression.repository then
-		return { repository = expression.repository, number = expression.number }
-	elseif expression.repositoryName == nil then
+	end
+	if expression.repository then
+		return {
+			repository = expression.repository,
+			number = expression.number,
+		}
+	end
+	if expression.repositoryName == nil then
 		return nil
 	end
 	local found: string? = nil

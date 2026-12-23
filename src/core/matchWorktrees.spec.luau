@@ -10,14 +10,24 @@ local function native(value: string): string
 end
 
 local worktrees: { types.Worktree } = {
-	{ path = path.parse("/src/repo-main"), branch = "main", repository = "org/repo", primary = true },
+	{
+		path = path.parse("/src/repo-main"),
+		branch = "main",
+		repository = "org/repo",
+		primary = true,
+	},
 	{
 		path = path.parse("/src/repo-feature"),
 		branch = "feature/navigation",
 		repository = "org/repo",
 		primary = false,
 	},
-	{ path = path.parse("/src/other"), branch = "feature/other", repository = "org/other", primary = true },
+	{
+		path = path.parse("/src/other"),
+		branch = "feature/other",
+		repository = "org/other",
+		primary = true,
+	},
 }
 
 test.case("an exact branch match short-circuits lower-ranked matches", function(assert)

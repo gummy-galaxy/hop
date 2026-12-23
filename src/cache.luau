@@ -6,7 +6,7 @@ local snapshot = require("@root/core/snapshot")
 
 export type Cache = {
 	read: () -> snapshot.Snapshot?,
-	write: (snapshot.Snapshot) -> (),
+	write: (value: snapshot.Snapshot) -> (),
 }
 
 local function cachePath(homeDirectory: path.Pathlike): path.Path

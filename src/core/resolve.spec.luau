@@ -12,30 +12,56 @@ local function native(value: string): string
 	return tostring(path.parse(value))
 end
 
-local function worktree(
-	directory: string,
-	branch: string,
-	repository: string,
-	defaultBranch: string?,
-	primary: boolean?
-): types.Worktree
-	return {
-		path = path.parse(directory),
-		branch = branch,
-		repository = repository,
-		defaultBranch = defaultBranch,
-		primary = primary == true,
-	}
-end
-
 local worktrees: { types.Worktree } = {
-	worktree("/src/uiblox", "master", "org/uiblox", "master", true),
-	worktree("/src/uiblox-migration", "UIBLOX-1-font-migration", "org/uiblox", "master"),
-	worktree("/src/uiblox-tokens", "UIBLOX-2-tokens", "org/uiblox", "master"),
-	worktree("/src/apps-uiblox-update", "UIBLOX-3-update", "org/apps", "main"),
-	worktree("/src/apps", "main", "org/apps", "main", true),
-	worktree("/src/legacy", "master", "org/legacy", nil, true),
-	worktree("/src/trunk", "develop", "org/trunk", "trunk", true),
+	{
+		path = path.parse("/src/uiblox"),
+		branch = "master",
+		repository = "org/uiblox",
+		defaultBranch = "master",
+		primary = true,
+	},
+	{
+		path = path.parse("/src/uiblox-migration"),
+		branch = "UIBLOX-1-font-migration",
+		repository = "org/uiblox",
+		defaultBranch = "master",
+		primary = false,
+	},
+	{
+		path = path.parse("/src/uiblox-tokens"),
+		branch = "UIBLOX-2-tokens",
+		repository = "org/uiblox",
+		defaultBranch = "master",
+		primary = false,
+	},
+	{
+		path = path.parse("/src/apps-uiblox-update"),
+		branch = "UIBLOX-3-update",
+		repository = "org/apps",
+		defaultBranch = "main",
+		primary = false,
+	},
+	{
+		path = path.parse("/src/apps"),
+		branch = "main",
+		repository = "org/apps",
+		defaultBranch = "main",
+		primary = true,
+	},
+	{
+		path = path.parse("/src/legacy"),
+		branch = "master",
+		repository = "org/legacy",
+		defaultBranch = nil,
+		primary = true,
+	},
+	{
+		path = path.parse("/src/trunk"),
+		branch = "develop",
+		repository = "org/trunk",
+		defaultBranch = "trunk",
+		primary = true,
+	},
 }
 
 local lastUsed: { [string]: number } = {
@@ -140,9 +166,27 @@ end)
 
 test.case("an exact branch name lists worktrees on that branch first without hiding other matches", function(assert)
 	local value = snapshot.build({
-		worktree("/src/hop", "main", "org/hop", "main", true),
-		worktree("/src/hop-hop", "hop", "org/hop", "main"),
-		worktree("/src/hop-feature", "feature", "org/hop", "main"),
+		{
+			path = path.parse("/src/hop"),
+			branch = "main",
+			repository = "org/hop",
+			defaultBranch = "main",
+			primary = true,
+		},
+		{
+			path = path.parse("/src/hop-hop"),
+			branch = "hop",
+			repository = "org/hop",
+			defaultBranch = "main",
+			primary = false,
+		},
+		{
+			path = path.parse("/src/hop-feature"),
+			branch = "feature",
+			repository = "org/hop",
+			defaultBranch = "main",
+			primary = false,
+		},
 	}, {}, 0)
 	local result: { string } = {}
 	for _, entry in resolve.resolve(value, resolve.parse("hop"), activity).entries do
@@ -168,22 +212,37 @@ test.case("orphaned PRs match when every word is in the title", function(assert)
 	assert.eq(#resolve.resolve(value, resolve.parse("story widgets")).pullRequests, 0)
 end)
 
-local function otherEntry(directory: string, repository: string, number: number, branch: string): snapshot.Entry
-	return {
-		worktree = worktree(directory, branch, repository),
+local otherEntries: { snapshot.Entry } = {
+	{
+		worktree = {
+			path = path.parse("/cache/worktrees/org/apps-pr-7"),
+			branch = "alberto/fonts",
+			repository = "org/apps",
+			primary = false,
+		},
 		pullRequest = {
-			number = number,
-			url = `https://github.com/{repository}/pull/{number}`,
-			branch = branch,
-			repository = repository,
+			number = 7,
+			url = "https://github.com/org/apps/pull/7",
+			branch = "alberto/fonts",
+			repository = "org/apps",
 			author = "alberto",
 		},
-	}
-end
-
-local otherEntries: { snapshot.Entry } = {
-	otherEntry("/cache/worktrees/org/apps-pr-7", "org/apps", 7, "alberto/fonts"),
-	otherEntry("/cache/worktrees/org/design-pr-3", "org/design", 3, "pr-3"),
+	},
+	{
+		worktree = {
+			path = path.parse("/cache/worktrees/org/design-pr-3"),
+			branch = "pr-3",
+			repository = "org/design",
+			primary = false,
+		},
+		pullRequest = {
+			number = 3,
+			url = "https://github.com/org/design/pull/3",
+			branch = "pr-3",
+			repository = "org/design",
+			author = "alberto",
+		},
+	},
 }
 
 local function checkoutTarget(value: snapshot.Snapshot, text: string): resolve.CheckoutTarget?

@@ -5,25 +5,45 @@ local types = require("@root/types")
 
 export type System = "macos" | "windows" | "linux"
 
+local System = table.freeze({
+	Macos = "macos" :: "macos",
+	Windows = "windows" :: "windows",
+	Linux = "linux" :: "linux",
+})
+
 local EXTENSION_ID = "vocksel.hop"
-local NATIVE: System = if platform.win32 then "windows" elseif platform.macos then "macos" else "linux"
+local NATIVE: System = if platform.win32 then System.Windows elseif platform.macos then System.Macos else System.Linux
 
 -- Windows installs `code` and `agent` as batch scripts, which only `cmd` can start.
 local function launcher(argv: { string }, system: System): { string }
-	if system == "windows" then
-		return { "cmd", "/c", table.unpack(argv) }
+	if system == System.Windows then
+		return {
+			"cmd",
+			"/c",
+			table.unpack(argv),
+		}
 	end
 	return argv
 end
 
 -- Windows hands the URI to its protocol handler directly, so `cmd` never parses it.
 local function uriOpener(uri: string, system: System): { string }
-	if system == "macos" then
-		return { "open", uri }
-	elseif system == "windows" then
-		return { "rundll32", "url.dll,FileProtocolHandler", uri }
+	if system == System.Macos then
+		return {
+			"open",
+			uri,
+		}
+	elseif system == System.Windows then
+		return {
+			"rundll32",
+			"url.dll,FileProtocolHandler",
+			uri,
+		}
 	end
-	return { "xdg-open", uri }
+	return {
+		"xdg-open",
+		uri,
+	}
 end
 
 local function invoke(argv: { string }, runner: types.CommandRunner?)
@@ -54,9 +74,10 @@ local function extensionInstalled(runner: types.CommandRunner?, system: System):
 end
 
 local function encode(value: string): string
-	return (value:gsub("[^%w%-%._~/]", function(character)
+	local encoded = value:gsub("[^%w%-%._~/]", function(character)
 		return string.format("%%%02X", character:byte())
-	end))
+	end)
+	return encoded
 end
 
 local function handoffUri(directory: string): string
@@ -75,10 +96,20 @@ local function open(directory: string, runner: types.CommandRunner?, system: Sys
 end
 
 local function resume(directory: string, sessionId: string, runner: types.CommandRunner?, system: System?)
-	invoke(launcher({ "agent", "--workspace", directory, "--resume", sessionId }, system or NATIVE), runner)
+	invoke(
+		launcher({
+			"agent",
+			"--workspace",
+			directory,
+			"--resume",
+			sessionId,
+		}, system or NATIVE),
+		runner
+	)
 end
 
 return table.freeze({
+	System = System,
 	handoffUri = handoffUri,
 	open = open,
 	resume = resume,

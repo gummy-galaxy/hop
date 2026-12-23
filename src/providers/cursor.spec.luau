@@ -83,7 +83,12 @@ test.case("Cursor degrades to no sessions when sqlite is unavailable", function(
 		databasePath = database,
 		workspaceStoragePath = storage,
 		runner = function()
-			return { ok = false, exitCode = 127, stdout = "", stderr = "missing" }
+			return {
+				ok = false,
+				exitCode = 127,
+				stdout = "",
+				stderr = "missing",
+			}
 		end,
 	})
 	assert.eq(#provider:sessions(), 0)
@@ -119,7 +124,12 @@ test.case("Cursor reads Windows workspace folders with their drive", function(as
 					value = json.serialize({ name = "Windows session" }),
 				},
 			}
-			return { ok = true, exitCode = 0, stdout = json.serialize(rows), stderr = "" } :: types.CommandResult
+			return {
+				ok = true,
+				exitCode = 0,
+				stdout = json.serialize(rows),
+				stderr = "",
+			} :: types.CommandResult
 		end,
 	})
 	assert.eq(provider:sessions()[1].directory, "c:/Users/me/src/hop")

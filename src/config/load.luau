@@ -17,7 +17,9 @@ local function load(options: Options?): Config
 	local home = path.parse(tostring(resolved.homeDirectory or process.homedir()))
 	local configPath = resolved.configPath or path.join(home, ".hop", "config.luau")
 	if not fs.exists(configPath) then
-		return { roots = { home } }
+		return {
+			roots = { home },
+		}
 	end
 
 	local ok, value = pcall(luau.loadModule, configPath, nil)
@@ -30,7 +32,9 @@ local function load(options: Options?): Config
 
 	local rootsValue: unknown = (value :: { [string]: unknown }).roots
 	if rootsValue == nil then
-		return { roots = { home } }
+		return {
+			roots = { home },
+		}
 	end
 	if type(rootsValue) ~= "table" then
 		error(`{configPath} roots must be an array of paths`)
@@ -43,7 +47,9 @@ local function load(options: Options?): Config
 		end
 		table.insert(roots, path.parse(root))
 	end
-	return { roots = roots }
+	return {
+		roots = roots,
+	}
 end
 
 return load
