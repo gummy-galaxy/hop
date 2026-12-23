@@ -1,9 +1,7 @@
-local FlipbookBatteries = require("@flipbook-batteries")
 local fs = require("@std/fs")
+local process = require("@std/process")
 local project = require("@repo/project")
 local system = require("@std/system")
-
-local run = FlipbookBatteries.run
 
 local outputPath = tostring(project.BUILD_OUTPUT)
 local windowsOutputPath = outputPath .. ".exe"
@@ -22,12 +20,16 @@ if not fs.exists(project.BUILD_PATH) then
 	fs.createDirectory(project.BUILD_PATH, { makeParents = true })
 end
 
-run("lute", {
+local result = process.run({
+	"lute",
 	"compile",
 	"cli.luau",
 	"--output",
 	outputPath,
 	"--bundle-stats",
 	"--show-require-graph",
+}, {
+	stdio = "inherit",
 })
+assert(result.ok, "lute compile failed")
 assert(fs.exists(outputPath) and fs.type(outputPath) == "file", `native build did not produce {outputPath}`)

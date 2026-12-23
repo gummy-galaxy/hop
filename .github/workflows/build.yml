@@ -32,8 +32,11 @@ jobs:
         with:
           version: v1.2.0
 
+      # Skip dev dependencies on build runners: they aren't needed to compile
+      # the CLI, and vendoring code-quality's transitive roblox-api-lints hits
+      # Windows MAX_PATH under Lute's store layout (flipbook-labs/code-quality#73).
       - name: Install dependencies
-        run: lute run install
+        run: lute pkg install --vendor --exclude-dev --locked
 
       - name: Build
         run: lute run build
