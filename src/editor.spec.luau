@@ -7,9 +7,19 @@ local function fakeCode(extensions: string, commands: { { string } }): types.Com
 	return function(argv)
 		table.insert(commands, argv)
 		if table.find(argv, "code") and table.find(argv, "--list-extensions") then
-			return { ok = true, exitCode = 0, stdout = extensions, stderr = "" }
+			return {
+				ok = true,
+				exitCode = 0,
+				stdout = extensions,
+				stderr = "",
+			}
 		end
-		return { ok = true, exitCode = 0, stdout = "", stderr = "" }
+		return {
+			ok = true,
+			exitCode = 0,
+			stdout = "",
+			stderr = "",
+		}
 	end
 end
 
@@ -34,7 +44,12 @@ test.case("editor falls back to code when VS Code cannot list extensions", funct
 	editor.open("/src/widgets", function(argv)
 		table.insert(commands, argv)
 		local listing = argv[2] == "--list-extensions"
-		return { ok = not listing, exitCode = if listing then 1 else 0, stdout = "", stderr = "" }
+		return {
+			ok = not listing,
+			exitCode = if listing then 1 else 0,
+			stdout = "",
+			stderr = "",
+		}
 	end, "macos")
 	local last = commands[#commands]
 	assert.eq(last[1], "code")

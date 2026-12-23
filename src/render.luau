@@ -9,17 +9,17 @@ export type RecentItem = {
 }
 
 local function label(item: RecentItem): string
-	local session = item.session
-	local worktree = item.worktree
-	local title = session.title or "Untitled session"
-	local directory = if worktree then tostring(worktree.path) else session.directory or "unknown workspace"
-	local branch = if worktree and worktree.branch
-		then worktree.branch
-		else session.branchAtSessionTime or "unknown branch"
-	local repository = if worktree and worktree.repository then worktree.repository else "-"
+	local title = item.session.title or "Untitled session"
+	local directory = if item.worktree
+		then tostring(item.worktree.path)
+		else item.session.directory or "unknown workspace"
+	local branch = if item.worktree and item.worktree.branch
+		then item.worktree.branch
+		else item.session.branchAtSessionTime or "unknown branch"
+	local repository = if item.worktree and item.worktree.repository then item.worktree.repository else "-"
 	local pullRequest = if item.pullRequest then `#{item.pullRequest.number}` else "-"
-	local attention = if session.needsAttention then " !" else ""
-	return `[{session.agent}]{attention} {title}\n    {repository} · {branch} · PR {pullRequest}\n    {directory}`
+	local attention = if item.session.needsAttention then " !" else ""
+	return `[{item.session.agent}]{attention} {title}\n    {repository} · {branch} · PR {pullRequest}\n    {directory}`
 end
 
 local function tildePath(value: string, homeDirectory: string?): string
@@ -38,11 +38,10 @@ local function pullRequestSummary(pullRequest: types.PullRequest): string
 end
 
 local function entryLabel(entry: snapshot.Entry, homeDirectory: string?): string
-	local worktree = entry.worktree
-	local branch = worktree.branch or "detached"
+	local branch = entry.worktree.branch or "detached"
 	local pullRequest = if entry.pullRequest then pullRequestSummary(entry.pullRequest) else "no PR"
-	return `{snapshot.repositoryName(worktree)} · {branch} · {pullRequest}\n    {tildePath(
-		tostring(worktree.path),
+	return `{snapshot.repositoryName(entry.worktree)} · {branch} · {pullRequest}\n    {tildePath(
+		tostring(entry.worktree.path),
 		homeDirectory
 	)}`
 end
@@ -51,7 +50,7 @@ local function pullRequestLabel(pullRequest: types.PullRequest): string
 	return `{pullRequest.repository} · {pullRequestSummary(pullRequest)}\n    {pullRequest.url}`
 end
 
-local function numberedWith<T>(items: { T }, format: (T) -> string): string
+local function numberedWith<T>(items: { T }, format: (item: T) -> string): string
 	local lines: { string } = {}
 	for index, item in items do
 		table.insert(lines, `{index}. {format(item)}`)
@@ -63,7 +62,12 @@ local function numbered(items: { RecentItem }): string
 	return numberedWith(items, label)
 end
 
-local function chooseWith<T>(items: { T }, format: (T) -> string, input: () -> string?, write: (string) -> ()): T?
+local function chooseWith<T>(
+	items: { T },
+	format: (item: T) -> string,
+	input: () -> string?,
+	write: (text: string) -> ()
+): T?
 	if #items == 0 then
 		return nil
 	end
@@ -79,7 +83,7 @@ local function chooseWith<T>(items: { T }, format: (T) -> string, input: () -> s
 	return items[selection]
 end
 
-local function choose(items: { RecentItem }, input: () -> string?, write: (string) -> ()): RecentItem?
+local function choose(items: { RecentItem }, input: () -> string?, write: (text: string) -> ()): RecentItem?
 	return chooseWith(items, label, input, write)
 end
 

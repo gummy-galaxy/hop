@@ -54,38 +54,45 @@ local sessions: { types.Session } = {
 	},
 }
 
-local function baseDependencies(write: (string) -> ()): cli.Dependencies
+local function defaultRunner(argv: { string }): types.CommandResult
+	if argv[1] == "gh" and argv[3] == "graphql" then
+		return {
+			ok = true,
+			exitCode = 0,
+			stdout = '{"data":{"branch1":{"pullRequests":{"nodes":[{"number":42,"headRefName":"feature/hop","url":"https://github.com/example/widgets/pull/42"}]}}}}',
+			stderr = "",
+		}
+	end
 	return {
+		ok = true,
+		exitCode = 0,
+		stdout = "",
+		stderr = "",
+	}
+end
+
+test.case("recent filters providers and emits normalized JSON", function(assert)
+	local output = ""
+	cli.execute({
+		"recent",
+		"--agent",
+		"cursor",
+		"--limit",
+		"1",
+		"--json",
+	}, {
 		system = "macos",
-		write = write,
-		runner = function(argv)
-			if argv[1] == "gh" and argv[3] == "graphql" then
-				return {
-					ok = true,
-					exitCode = 0,
-					stdout = '{"data":{"branch1":{"pullRequests":{"nodes":[{"number":42,"headRefName":"feature/hop","url":"https://github.com/example/widgets/pull/42"}]}}}}',
-					stderr = "",
-				}
-			end
-			return { ok = true, exitCode = 0, stdout = "", stderr = "" }
+		write = function(value)
+			output = value
 		end,
+		runner = defaultRunner,
 		loadSessions = function()
 			return sessions
 		end,
 		loadWorktrees = function()
 			return worktrees
 		end,
-	}
-end
-
-test.case("recent filters providers and emits normalized JSON", function(assert)
-	local output = ""
-	cli.execute(
-		{ "recent", "--agent", "cursor", "--limit", "1", "--json" },
-		baseDependencies(function(value)
-			output = value
-		end)
-	)
+	})
 	local values = json.asArray(json.deserialize(output)) or error("expected JSON array")
 	local item = json.asObject(values[1]) or error("expected JSON object")
 	assert.eq(#values, 1)
@@ -97,12 +104,19 @@ end)
 
 test.case("recent renders attention, repository, branch, PR, and worktree", function(assert)
 	local output = ""
-	cli.execute(
-		{ "recent", "--limit", "1" },
-		baseDependencies(function(value)
+	cli.execute({ "recent", "--limit", "1" }, {
+		system = "macos",
+		write = function(value)
 			output = value
-		end)
-	)
+		end,
+		runner = defaultRunner,
+		loadSessions = function()
+			return sessions
+		end,
+		loadWorktrees = function()
+			return worktrees
+		end,
+	})
 	assert.strContains(output, "[cursor] !")
 	assert.strContains(output, "example/widgets")
 	assert.strContains(output, "feature/hop")
@@ -176,8 +190,9 @@ local function toDependencies(
 	otherStore: others.Store?
 ): (cli.Dependencies, { snapshot.Snapshot })
 	local memory, writes = memoryCache(initial)
+	local defaultOthers = memoryOthers()
 	return {
-		others = otherStore or (memoryOthers()),
+		others = otherStore or defaultOthers,
 		write = function(value)
 			table.insert(output, value)
 		end,
@@ -187,14 +202,34 @@ local function toDependencies(
 		runner = function(argv)
 			table.insert(commands, argv)
 			if argv[1] == "gh" and argv[2] == "pr" then
-				return { ok = true, exitCode = 0, stdout = pullRequestViews[argv[4]] or "", stderr = "" }
+				return {
+					ok = true,
+					exitCode = 0,
+					stdout = pullRequestViews[argv[4]] or "",
+					stderr = "",
+				}
 			elseif argv[1] == "gh" then
-				return { ok = true, exitCode = 0, stdout = pullRequestList, stderr = "" }
+				return {
+					ok = true,
+					exitCode = 0,
+					stdout = pullRequestList,
+					stderr = "",
+				}
 			elseif argv[1] == "git" and argv[4] == "show-ref" then
 				local exists = argv[#argv] == "refs/heads/pr-10"
-				return { ok = exists, exitCode = if exists then 0 else 1, stdout = "", stderr = "" }
+				return {
+					ok = exists,
+					exitCode = if exists then 0 else 1,
+					stdout = "",
+					stderr = "",
+				}
 			end
-			return { ok = true, exitCode = 0, stdout = "", stderr = "" }
+			return {
+				ok = true,
+				exitCode = 0,
+				stdout = "",
+				stderr = "",
+			}
 		end,
 		homeDirectory = "/home/me",
 		system = "macos",
@@ -246,21 +281,31 @@ test.case("help rejects unknown commands", function(assert)
 end)
 
 test.case("unknown options are rejected", function(assert)
-	local ok, message = pcall(cli.execute, { "list", "--bogus" }, (toDependencies({}, {})))
+	local dependencies = toDependencies({}, {})
+	local ok, message = pcall(cli.execute, { "list", "--bogus" }, dependencies)
 	assert.eq(ok, false)
 	assert.strContains(tostring(message), "Unknown argument: bogus")
 end)
 
 test.case("expressions may contain command names after the first word", function(assert)
-	local ok, message = pcall(cli.execute, { "widgets", "list" }, (toDependencies({}, {})))
+	local dependencies = toDependencies({}, {})
+	local ok, message = pcall(cli.execute, { "widgets", "list" }, dependencies)
 	assert.eq(ok, false)
 	assert.strContains(tostring(message), 'nothing matches "widgets list"')
 end)
 
 test.case("bare expressions open the matching PR worktree", function(assert)
-	for _, expression in { "example/widgets#42", "widgets#42", "#42", "https://github.com/example/widgets/pull/42" } do
+	for _, expression in
+		{
+			"example/widgets#42",
+			"widgets#42",
+			"#42",
+			"https://github.com/example/widgets/pull/42",
+		}
+	do
 		local commands: { { string } } = {}
-		cli.execute({ expression }, (toDependencies(commands, {})))
+		local dependencies = toDependencies(commands, {})
+		cli.execute({ expression }, dependencies)
 		assert.eq(lastCommand(commands)[1], "code")
 		assert.eq(lastCommand(commands)[2], native("/src/widgets-feature"))
 	end
@@ -268,14 +313,16 @@ end)
 
 test.case("go matches PR titles and multi-word queries", function(assert)
 	local commands: { { string } } = {}
-	cli.execute({ "go", "hop", "command" }, (toDependencies(commands, {})))
+	local dependencies = toDependencies(commands, {})
+	cli.execute({ "go", "hop", "command" }, dependencies)
 	assert.eq(lastCommand(commands)[2], native("/src/widgets-feature"))
 end)
 
 test.case("go picks from ambiguous matches with the numbered picker", function(assert)
 	local commands: { { string } } = {}
 	local output: { string } = {}
-	cli.execute({ "widgets" }, (toDependencies(commands, output)))
+	local dependencies = toDependencies(commands, output)
+	cli.execute({ "widgets" }, dependencies)
 	assert.strContains(output[1], "1. widgets · main · no PR")
 	assert.strContains(output[1], "2. widgets · feature/hop · #42 Add the hop command (open)")
 	assert.eq(lastCommand(commands)[2], native("/src/widgets-feature"))
@@ -283,7 +330,8 @@ end)
 
 test.case("go opens a repository's default-branch checkout by keyword", function(assert)
 	local commands: { { string } } = {}
-	cli.execute({ "widgets", "default" }, (toDependencies(commands, {})))
+	local dependencies = toDependencies(commands, {})
+	cli.execute({ "widgets", "default" }, dependencies)
 	assert.eq(lastCommand(commands)[2], native("/src/widgets"))
 end)
 
@@ -346,7 +394,12 @@ end)
 test.case("a failed GitHub lookup does not replace the cache", function(assert)
 	local dependencies, writes = toDependencies({}, {})
 	dependencies.runner = function()
-		return { ok = false, exitCode = 1, stdout = "", stderr = "not authenticated" }
+		return {
+			ok = false,
+			exitCode = 1,
+			stdout = "",
+			stderr = "not authenticated",
+		}
 	end
 	cli.execute({ "list", "--refresh" }, dependencies)
 	assert.eq(#writes, 0)
@@ -419,7 +472,8 @@ test.case("go reopens others' work by reference without asking GitHub", function
 		},
 	})
 	for _, expression in { "#7", "widgets#7", "https://github.com/example/widgets/pull/7" } do
-		cli.execute({ expression }, (toDependencies(commands, {}, snapshot.build(worktrees, {}, 0), store)))
+		local dependencies = toDependencies(commands, {}, snapshot.build(worktrees, {}, 0), store)
+		cli.execute({ expression }, dependencies)
 		assert.eq(lastCommand(commands)[2], destination)
 	end
 	assert.eq(#commandsFrom(commands, "gh"), 0)
@@ -438,14 +492,16 @@ test.case("others' work never matches search words", function(assert)
 			pullRequest = nil,
 		},
 	})
-	local ok, message = pcall(cli.execute, { "fix/thing" }, (toDependencies({}, {}, nil, store)))
+	local dependencies = toDependencies({}, {}, nil, store)
+	local ok, message = pcall(cli.execute, { "fix/thing" }, dependencies)
 	assert.eq(ok, false)
 	assert.strContains(tostring(message), 'nothing matches "fix/thing"')
 end)
 
 test.case("go checks out fork PRs from refs/pull into a PR-named branch", function(assert)
 	local commands: { { string } } = {}
-	cli.execute({ "example/widgets#8" }, (toDependencies(commands, {})))
+	local dependencies = toDependencies(commands, {})
+	cli.execute({ "example/widgets#8" }, dependencies)
 	local gitCommands = commandsFrom(commands, "git")
 	assert.eq(gitCommands[2], `git -C {native("/src/widgets")} fetch origin refs/pull/8/head`)
 	local destination = native(`{SILO}/worktrees/example/widgets-pr-8`)
@@ -454,7 +510,8 @@ end)
 
 test.case("go links someone else's PR checkout to its head branch and its PR", function(assert)
 	local commands: { { string } } = {}
-	cli.execute({ "https://github.com/Example/Widgets/pull/7" }, (toDependencies(commands, {})))
+	local dependencies = toDependencies(commands, {})
+	cli.execute({ "https://github.com/Example/Widgets/pull/7" }, dependencies)
 	local gitCommands = commandsFrom(commands, "git")
 	local clone = native("/src/widgets")
 	assert.eq(gitCommands[5], `git -C {clone} fetch origin +refs/heads/fix/thing:refs/remotes/origin/fix/thing`)
@@ -465,7 +522,8 @@ end)
 
 test.case("go links a fork PR checkout by its PR alone, never tracking an origin branch", function(assert)
 	local commands: { { string } } = {}
-	cli.execute({ "example/widgets#8" }, (toDependencies(commands, {})))
+	local dependencies = toDependencies(commands, {})
+	cli.execute({ "example/widgets#8" }, dependencies)
 	local gitCommands = commandsFrom(commands, "git")
 	assert.eq(#gitCommands, 5)
 	assert.eq(
@@ -485,7 +543,12 @@ test.case("go still links a PR whose head branch is gone", function(assert)
 			and argv[6] == "+refs/heads/fix/thing:refs/remotes/origin/fix/thing"
 		then
 			table.insert(commands, argv)
-			return { ok = false, exitCode = 128, stdout = "", stderr = "couldn't find remote ref" }
+			return {
+				ok = false,
+				exitCode = 128,
+				stdout = "",
+				stderr = "couldn't find remote ref",
+			}
 		end
 		return runner(argv)
 	end
@@ -500,28 +563,27 @@ test.case("go still links a PR whose head branch is gone", function(assert)
 	end
 end)
 
-local function prNamedOther(): snapshot.Entry
-	return {
-		worktree = {
-			path = path.parse(`{SILO}/worktrees/example/widgets-pr-7`),
-			branch = "pr-7",
-			repository = "example/widgets",
-			root = native("/src/widgets"),
-			primary = false,
-		},
-		pullRequest = {
-			number = 7,
-			url = "https://github.com/example/widgets/pull/7",
-			branch = "fix/thing",
-			repository = "example/widgets",
-		},
-	}
-end
-
 test.case("go links a PR-named checkout of others' work when reopening it", function(assert)
 	local commands: { { string } } = {}
-	local store = memoryOthers({ prNamedOther() })
-	cli.execute({ "#7" }, (toDependencies(commands, {}, snapshot.build(worktrees, {}, 0), store)))
+	local store = memoryOthers({
+		{
+			worktree = {
+				path = path.parse(`{SILO}/worktrees/example/widgets-pr-7`),
+				branch = "pr-7",
+				repository = "example/widgets",
+				root = native("/src/widgets"),
+				primary = false,
+			},
+			pullRequest = {
+				number = 7,
+				url = "https://github.com/example/widgets/pull/7",
+				branch = "fix/thing",
+				repository = "example/widgets",
+			},
+		},
+	})
+	local dependencies = toDependencies(commands, {}, snapshot.build(worktrees, {}, 0), store)
+	cli.execute({ "#7" }, dependencies)
 	local clone = native("/src/widgets")
 	local ghCommands = commandsFrom(commands, "gh")
 	assert.eq(#ghCommands, 1)
@@ -536,13 +598,34 @@ end)
 
 test.case("go reopens a linked PR-named checkout without asking GitHub", function(assert)
 	local commands: { { string } } = {}
-	local store = memoryOthers({ prNamedOther() })
+	local store = memoryOthers({
+		{
+			worktree = {
+				path = path.parse(`{SILO}/worktrees/example/widgets-pr-7`),
+				branch = "pr-7",
+				repository = "example/widgets",
+				root = native("/src/widgets"),
+				primary = false,
+			},
+			pullRequest = {
+				number = 7,
+				url = "https://github.com/example/widgets/pull/7",
+				branch = "fix/thing",
+				repository = "example/widgets",
+			},
+		},
+	})
 	local dependencies = toDependencies(commands, {}, snapshot.build(worktrees, {}, 0), store)
 	local runner = dependencies.runner or error("expected a runner")
 	dependencies.runner = function(argv)
 		if argv[1] == "git" and argv[4] == "config" and argv[5] == "--get" then
 			table.insert(commands, argv)
-			return { ok = true, exitCode = 0, stdout = "example#widgets#7\n", stderr = "" }
+			return {
+				ok = true,
+				exitCode = 0,
+				stdout = "example#widgets#7\n",
+				stderr = "",
+			}
 		end
 		return runner(argv)
 	end
@@ -554,7 +637,8 @@ end)
 
 test.case("go fast-forwards and reuses an existing local branch for a PR checkout", function(assert)
 	local commands: { { string } } = {}
-	cli.execute({ "widgets#10" }, (toDependencies(commands, {})))
+	local dependencies = toDependencies(commands, {})
+	cli.execute({ "widgets#10" }, dependencies)
 	local gitCommands = commandsFrom(commands, "git")
 	assert.eq(gitCommands[4], `git -C {native("/src/widgets")} fetch origin refs/pull/10/head:refs/heads/pr-10`)
 	local destination = native(`{SILO}/worktrees/example/widgets-pr-10`)
@@ -592,7 +676,8 @@ test.case(
 
 test.case("bare numbers are search words that match repo#123", function(assert)
 	local commands: { { string } } = {}
-	cli.execute({ "42" }, (toDependencies(commands, {})))
+	local dependencies = toDependencies(commands, {})
+	cli.execute({ "42" }, dependencies)
 	assert.eq(lastCommand(commands)[2], native("/src/widgets-feature"))
 	assert.eq(#commandsFrom(commands, "git"), 0)
 end)
@@ -600,7 +685,8 @@ end)
 test.case("go opens a worktree already on a PR's branch instead of adding one", function(assert)
 	local commands: { { string } } = {}
 	local output: { string } = {}
-	cli.execute({ "example/widgets#9" }, (toDependencies(commands, output)))
+	local dependencies = toDependencies(commands, output)
+	cli.execute({ "example/widgets#9" }, dependencies)
 	assert.eq(#commandsFrom(commands, "git"), 0)
 	assert.eq(#output, 0)
 	assert.eq(lastCommand(commands)[2], native("/src/widgets-feature"))
@@ -617,7 +703,8 @@ end)
 test.case("go refreshes the cache before filing your new PR as someone else's", function(assert)
 	local commands: { { string } } = {}
 	local store, stored = memoryOthers()
-	cli.execute({ "example/widgets#43" }, (toDependencies(commands, {}, snapshot.build(worktrees, {}, 0), store)))
+	local dependencies = toDependencies(commands, {}, snapshot.build(worktrees, {}, 0), store)
+	cli.execute({ "example/widgets#43" }, dependencies)
 	assert.eq(lastCommand(commands)[2], native("/src/widgets-pr-43"))
 	assert.eq(#stored, 0)
 end)
@@ -667,7 +754,8 @@ test.case("go keeps records another Hop process wrote during a checkout", functi
 		end
 		return read()
 	end
-	cli.execute({ "example/widgets#7" }, (toDependencies(commands, {}, nil, store)))
+	local dependencies = toDependencies(commands, {}, nil, store)
+	cli.execute({ "example/widgets#7" }, dependencies)
 	assert.eq(#stored, 2)
 	assert.eq(tostring(stored[1].worktree.path), native(`{SILO}/worktrees/example/widgets-pr-9`))
 	assert.eq(tostring(stored[2].worktree.path), native(`{SILO}/worktrees/example/widgets-pr-7`))
@@ -676,7 +764,8 @@ end)
 test.case("go clones a repository you do not have into the cache", function(assert)
 	local commands: { { string } } = {}
 	local store, stored = memoryOthers()
-	cli.execute({ "other/thing#5" }, (toDependencies(commands, {}, nil, store)))
+	local dependencies = toDependencies(commands, {}, nil, store)
+	cli.execute({ "other/thing#5" }, dependencies)
 	local clone = native(`{SILO}/repos/other/thing`)
 	local ghCommands = commandsFrom(commands, "gh")
 	assert.eq(ghCommands[#ghCommands], `gh repo clone other/thing {clone} -- --filter=blob:none`)
@@ -703,10 +792,12 @@ test.case("list --refresh leaves others' work out of your worktrees and reports 
 	local dependencies = toDependencies({}, output, nil, store)
 	dependencies.loadWorktrees = function()
 		local all = table.clone(worktrees)
-		table.insert(
-			all,
-			{ path = path.parse(destination), branch = "fix/thing", repository = "example/widgets", primary = false }
-		)
+		table.insert(all, {
+			path = path.parse(destination),
+			branch = "fix/thing",
+			repository = "example/widgets",
+			primary = false,
+		})
 		return all
 	end
 	cli.execute({ "list", "--refresh", "--json" }, dependencies)
@@ -723,7 +814,8 @@ end)
 
 test.case("list prints worktrees, PRs, and orphaned PRs for humans", function(assert)
 	local output: { string } = {}
-	cli.execute({ "list" }, (toDependencies({}, output)))
+	local dependencies = toDependencies({}, output)
+	cli.execute({ "list" }, dependencies)
 	assert.strContains(output[1], "widgets · feature/hop · #42 Add the hop command (open)")
 	assert.strContains(output[1], "Open pull requests without a local worktree")
 	assert.strContains(output[1], "#43 Orphaned idea (draft)")
@@ -779,12 +871,25 @@ end)
 
 test.case("cursor resumes the selected session in its workspace", function(assert)
 	local command: { string } = {}
-	local dependencies = baseDependencies(function() end)
-	dependencies.runner = function(argv)
-		command = argv
-		return { ok = true, exitCode = 0, stdout = "", stderr = "" }
-	end
-	cli.execute({ "cursor", "Implement" }, dependencies)
+	cli.execute({ "cursor", "Implement" }, {
+		system = "macos",
+		write = function() end,
+		runner = function(argv)
+			command = argv
+			return {
+				ok = true,
+				exitCode = 0,
+				stdout = "",
+				stderr = "",
+			}
+		end,
+		loadSessions = function()
+			return sessions
+		end,
+		loadWorktrees = function()
+			return worktrees
+		end,
+	})
 	assert.eq(command[1], "agent")
 	assert.eq(command[2], "--workspace")
 	assert.eq(command[3], native("/src/widgets-feature"))
@@ -799,7 +904,16 @@ test.case("help describes every public command", function(assert)
 			output = value
 		end,
 	})
-	for _, command in { "hop <expr>", "go", "list", "recent", "cursor", "help" } do
+	for _, command in
+		{
+			"hop <expr>",
+			"go",
+			"list",
+			"recent",
+			"cursor",
+			"help",
+		}
+	do
 		assert.strContains(output, command)
 	end
 end)

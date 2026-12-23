@@ -28,25 +28,19 @@ local function pullRequestKey(repository: string, branch: string): string
 end
 
 local function pullRequestFromObject(object: json.Object, repository: string): PullRequest?
-	local number = object.number
-	local branch = object.headRefName
-	local url = object.url
-	if type(number) ~= "number" or type(branch) ~= "string" or type(url) ~= "string" then
+	if type(object.number) ~= "number" or type(object.headRefName) ~= "string" or type(object.url) ~= "string" then
 		return nil
 	end
-	local title = object.title
-	local state = object.state
-	local draft = object.isDraft
 	local author = json.asObject(object.author)
 	local login = if author then author.login else nil
 	return {
-		number = number,
-		url = url,
-		branch = branch,
+		number = object.number,
+		url = object.url,
+		branch = object.headRefName,
 		repository = repository,
-		title = if type(title) == "string" then title else nil,
-		state = if type(state) == "string" then state else nil,
-		draft = if type(draft) == "boolean" then draft else nil,
+		title = if type(object.title) == "string" then object.title else nil,
+		state = if type(object.state) == "string" then object.state else nil,
+		draft = if type(object.isDraft) == "boolean" then object.isDraft else nil,
 		author = if type(login) == "string" then login else nil,
 	}
 end
@@ -67,7 +61,13 @@ local function query(run: types.CommandRunner, text: string, variables: { [strin
 		table.insert(names, name)
 	end
 	table.sort(names)
-	local argv = { "gh", "api", "graphql", "-f", `query={text}` }
+	local argv = {
+		"gh",
+		"api",
+		"graphql",
+		"-f",
+		`query={text}`,
+	}
 	for _, name in names do
 		table.insert(argv, "-f")
 		table.insert(argv, `{name}={variables[name]}`)
@@ -310,7 +310,15 @@ end
 -- A blobless partial clone: Git fetches file contents as they are checked out, so cloning stays quick.
 local function cloneRepository(repository: string, destination: string, runner: types.CommandRunner?)
 	local run = runner or defaultRun
-	local ok, response = pcall(run, { "gh", "repo", "clone", repository, destination, "--", "--filter=blob:none" })
+	local ok, response = pcall(run, {
+		"gh",
+		"repo",
+		"clone",
+		repository,
+		destination,
+		"--",
+		"--filter=blob:none",
+	})
 	if not ok then
 		error(`unable to run gh: {response}`, 0)
 	elseif not response.ok then

@@ -9,7 +9,7 @@ local snapshot = require("@root/core/snapshot")
 -- ~/.hop/cache, along with any clones made for them, so the whole directory can be deleted.
 export type Store = {
 	read: () -> { snapshot.Entry },
-	write: ({ snapshot.Entry }) -> (),
+	write: (entries: { snapshot.Entry }) -> (),
 }
 
 local function directory(homeDirectory: path.Pathlike): path.Path

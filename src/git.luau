@@ -142,14 +142,33 @@ local function discover(roots: { path.Path }, options: Options?): { types.Worktr
 	local seen: { [string]: boolean } = {}
 	for _, primary in primaries do
 		local primaryString = tostring(primary)
-		local remote = commandOutput(runner, { "git", "-C", primaryString, "remote", "get-url", "origin" })
+		local remote = commandOutput(runner, {
+			"git",
+			"-C",
+			primaryString,
+			"remote",
+			"get-url",
+			"origin",
+		})
 		local repository = if remote then repositoryFromRemote(remote) else nil
-		local originHead = commandOutput(
-			runner,
-			{ "git", "-C", primaryString, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD" }
-		)
+		local originHead = commandOutput(runner, {
+			"git",
+			"-C",
+			primaryString,
+			"symbolic-ref",
+			"--quiet",
+			"--short",
+			"refs/remotes/origin/HEAD",
+		})
 		local defaultBranch = if originHead then originHead:match("^[^/]+/(.+)$") else nil
-		local porcelain = commandOutput(runner, { "git", "-C", primaryString, "worktree", "list", "--porcelain" })
+		local porcelain = commandOutput(runner, {
+			"git",
+			"-C",
+			primaryString,
+			"worktree",
+			"list",
+			"--porcelain",
+		})
 		if porcelain then
 			for _, worktree in parseWorktreeList(porcelain, repository, primaryString, defaultBranch) do
 				local key = tostring(worktree.path)
@@ -169,12 +188,10 @@ end
 local function gitDirectory(worktree: types.Worktree): path.Path?
 	local dotGit = path.join(worktree.path, ".git")
 	local okType, kind = pcall(fs.type, dotGit)
-	if not okType then
+	if not okType or (kind ~= "dir" and kind ~= "file") then
 		return nil
 	elseif kind == "dir" then
 		return dotGit
-	elseif kind ~= "file" then
-		return nil
 	end
 	local okRead, contents = pcall(fs.readFileToString, dotGit)
 	local target = if okRead then contents:match("^gitdir:%s*(.-)%s*$") else nil
@@ -214,10 +231,12 @@ local function mustRun(runner: types.CommandRunner, argv: { string })
 	end
 end
 
--- Adds a linked worktree at `checkout.path` for a PR's head, reusing the local branch when it exists.
--- Same-repository PRs track `origin/<branch>`. Fork PRs have no remote branch in `origin`, and others'
--- PRs get a PR-named branch, so their head is fetched from `refs/pull/<number>/head` into a local branch
--- without an upstream. `linkPullRequest` ties that branch back to its PR.
+--[[
+	Adds a linked worktree at `checkout.path` for a PR's head, reusing the local branch when it exists.
+	Same-repository PRs track `origin/<branch>`. Fork PRs have no remote branch in `origin`, and others'
+	PRs get a PR-named branch, so their head is fetched from `refs/pull/<number>/head` into a local branch
+	without an upstream. `linkPullRequest` ties that branch back to its PR.
+]]
 local function addPullRequestWorktree(checkout: PullRequestCheckout, runner: types.CommandRunner?)
 	local run = runner or defaultRun
 	local git = { "git", "-C", checkout.primary }
@@ -229,22 +248,24 @@ local function addPullRequestWorktree(checkout: PullRequestCheckout, runner: typ
 		return argv
 	end
 
-	local branch = checkout.branch
-	local source = if checkout.fromPullRef then `refs/pull/{checkout.number}/head` else `refs/heads/{branch}`
+	local source = if checkout.fromPullRef then `refs/pull/{checkout.number}/head` else `refs/heads/{checkout.branch}`
 	if checkout.fromPullRef then
 		mustRun(run, command("fetch", "origin", source))
 	else
-		mustRun(run, command("fetch", "origin", `+{source}:refs/remotes/origin/{branch}`))
+		mustRun(run, command("fetch", "origin", `+{source}:refs/remotes/origin/{checkout.branch}`))
 	end
-	local exists = commandOutput(run, command("show-ref", "--verify", "--quiet", `refs/heads/{branch}`)) ~= nil
+	local exists = commandOutput(run, command("show-ref", "--verify", "--quiet", `refs/heads/{checkout.branch}`)) ~= nil
 	if exists then
 		-- Without `+`, Git only fast-forwards, so a local branch with its own commits is left alone.
-		commandOutput(run, command("fetch", "origin", `{source}:refs/heads/{branch}`))
-		mustRun(run, command("worktree", "add", checkout.path, branch))
+		commandOutput(run, command("fetch", "origin", `{source}:refs/heads/{checkout.branch}`))
+		mustRun(run, command("worktree", "add", checkout.path, checkout.branch))
 	elseif checkout.fromPullRef then
-		mustRun(run, command("worktree", "add", "-b", branch, checkout.path, "FETCH_HEAD"))
+		mustRun(run, command("worktree", "add", "-b", checkout.branch, checkout.path, "FETCH_HEAD"))
 	else
-		mustRun(run, command("worktree", "add", "--track", "-b", branch, checkout.path, `origin/{branch}`))
+		mustRun(
+			run,
+			command("worktree", "add", "--track", "-b", checkout.branch, checkout.path, `origin/{checkout.branch}`)
+		)
 	end
 end
 
@@ -266,15 +287,23 @@ end
 
 -- Whether `branch` already names its PR for the GitHub Pull Requests extension.
 local function isPullRequestLinked(primary: string, branch: string, runner: types.CommandRunner?): boolean
-	local value =
-		commandOutput(runner or defaultRun, { "git", "-C", primary, "config", "--get", pullRequestKey(branch) })
+	local value = commandOutput(runner or defaultRun, {
+		"git",
+		"-C",
+		primary,
+		"config",
+		"--get",
+		pullRequestKey(branch),
+	})
 	return value ~= nil and value ~= ""
 end
 
--- The GitHub Pull Requests extension finds a branch's PR through the branch's upstream or through
--- `branch.<name>.github-pr-owner-number`, written as `<owner>#<repo>#<number>`. A PR-named branch has
--- neither until this sets them. Fork PRs have no branch in `origin` to track, so they only get the key.
--- Every step is best effort: a head branch deleted after its PR merged only leaves the upstream unset.
+--[[
+	The GitHub Pull Requests extension finds a branch's PR through the branch's upstream or through
+	`branch.<name>.github-pr-owner-number`, written as `<owner>#<repo>#<number>`. A PR-named branch has
+	neither until this sets them. Fork PRs have no branch in `origin` to track, so they only get the key.
+	Every step is best effort: a head branch deleted after its PR merged only leaves the upstream unset.
+]]
 local function linkPullRequest(link: PullRequestLink, runner: types.CommandRunner?)
 	local run = runner or defaultRun
 	local git = { "git", "-C", link.primary }
@@ -286,11 +315,11 @@ local function linkPullRequest(link: PullRequestLink, runner: types.CommandRunne
 		return argv
 	end
 
-	local head = link.head
-	if head then
-		local fetched = commandOutput(run, command("fetch", "origin", `+refs/heads/{head}:refs/remotes/origin/{head}`))
+	if link.head then
+		local fetched =
+			commandOutput(run, command("fetch", "origin", `+refs/heads/{link.head}:refs/remotes/origin/{link.head}`))
 		if fetched then
-			commandOutput(run, command("branch", `--set-upstream-to=origin/{head}`, link.branch))
+			commandOutput(run, command("branch", `--set-upstream-to=origin/{link.head}`, link.branch))
 		end
 	end
 	local owner, name = link.repository:match("^([^/]+)/([^/]+)$")

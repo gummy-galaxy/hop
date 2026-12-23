@@ -28,12 +28,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: CompeyDev/setup-rokit@1d9390883f7ebce19d48f5b8d006e11d387c92ab # v0.2.1
+      - uses: CompeyDev/setup-rokit@b6ae4cc687c3e594f679977282191d4719daaf17 # v0.2.2
         with:
           version: v1.2.0
 
+      # Skip dev dependencies on build runners: they aren't needed to compile
+      # the CLI, and vendoring code-quality's transitive roblox-api-lints hits
+      # Windows MAX_PATH under Lute's store layout (flipbook-labs/code-quality#73).
       - name: Install dependencies
-        run: lute run install
+        run: lute pkg install --vendor --exclude-dev
 
       - name: Build
         run: lute run build

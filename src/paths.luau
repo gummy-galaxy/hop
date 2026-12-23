@@ -5,9 +5,9 @@ local platform = require("@std/system/platform")
 -- with `/` while Lute formats them with `\`, and Windows ignores case.
 export type Paths = {
 	read separator: string,
-	read same: (path.Pathlike, path.Pathlike) -> boolean,
-	read below: (path.Pathlike, path.Pathlike) -> { string }?,
-	read basename: (path.Pathlike) -> string,
+	read same: (left: path.Pathlike, right: path.Pathlike) -> boolean,
+	read below: (parent: path.Pathlike, child: path.Pathlike) -> { string }?,
+	read basename: (value: path.Pathlike) -> string,
 }
 
 type Split = { drive: string?, parts: { string }, keys: { string } }
@@ -18,7 +18,11 @@ local function forPlatform(windows: boolean): Paths
 
 		if not windows then
 			local parts = path.posix.normalize(text).parts
-			return { drive = nil, parts = parts, keys = parts }
+			return {
+				drive = nil,
+				parts = parts,
+				keys = parts,
+			}
 		end
 
 		local normalized = path.win32.normalize(text)

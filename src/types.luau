@@ -7,7 +7,7 @@ export type CommandResult = {
 	stderr: string,
 }
 
-export type CommandRunner = ({ string }) -> CommandResult
+export type CommandRunner = (argv: { string }) -> CommandResult
 
 export type Worktree = {
 	path: path.Path,

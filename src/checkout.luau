@@ -107,16 +107,15 @@ end
 -- Links a PR-named worktree that `hop go` reopens straight from what Hop recorded. Only an unlinked
 -- worktree costs a GitHub lookup, and a failed lookup still opens it.
 local function relink(entry: snapshot.Entry, runner: types.CommandRunner?)
-	local pullRequest = entry.pullRequest
-	if pullRequest == nil or unlinkedClone(entry.worktree, pullRequest.number, runner) == nil then
+	if entry.pullRequest == nil or unlinkedClone(entry.worktree, entry.pullRequest.number, runner) == nil then
 		return
 	end
 	local ok, details, crossRepository =
-		pcall(github.viewPullRequest, pullRequest.repository, pullRequest.number, runner)
+		pcall(github.viewPullRequest, entry.pullRequest.repository, entry.pullRequest.number, runner)
 	if ok then
 		link(
 			entry.worktree.root or tostring(entry.worktree.path),
-			`pr-{pullRequest.number}`,
+			`pr-{entry.pullRequest.number}`,
 			details,
 			crossRepository,
 			runner
@@ -147,7 +146,10 @@ local function pullRequest(
 			entry.pullRequest = entry.pullRequest or details
 			removePullRequest(value, details)
 			linkReused(entry.worktree, details, crossRepository, runner)
-			return { entry = entry, created = false }
+			return {
+				entry = entry,
+				created = false,
+			}
 		end
 	end
 
@@ -181,7 +183,10 @@ local function pullRequest(
 	}
 	table.insert(value.entries, entry)
 	removePullRequest(value, details)
-	return { entry = entry, created = true }
+	return {
+		entry = entry,
+		created = true,
+	}
 end
 
 -- One of your worktrees on `branch`, from the snapshot or, failing that, from the clone itself.
@@ -191,19 +196,25 @@ local function ownWorktree(
 	branch: string,
 	options: ReferenceOptions
 ): snapshot.Entry?
-	local repository = primary.repository
 	for _, entry in value.entries do
-		if entry.worktree.branch == branch and sameRepository(entry.worktree.repository, repository or "") then
+		if entry.worktree.branch == branch and sameRepository(entry.worktree.repository, primary.repository or "") then
 			return entry
 		end
 	end
 	local root = primary.root or tostring(primary.path)
 	local run = options.runner or defaultRun
-	local ok, response = pcall(run, { "git", "-C", root, "worktree", "list", "--porcelain" })
+	local ok, response = pcall(run, {
+		"git",
+		"-C",
+		root,
+		"worktree",
+		"list",
+		"--porcelain",
+	})
 	if not ok or not response.ok then
 		return nil
 	end
-	for _, worktree in git.parseWorktreeList(response.stdout, repository, root, primary.defaultBranch) do
+	for _, worktree in git.parseWorktreeList(response.stdout, primary.repository, root, primary.defaultBranch) do
 		if worktree.branch == branch and not others.contains(options.homeDirectory, worktree.path) then
 			local entry: snapshot.Entry = { worktree = worktree, pullRequest = nil }
 			table.insert(value.entries, entry)
@@ -213,11 +224,13 @@ local function ownWorktree(
 	return nil
 end
 
--- Opens a PR that neither the cache nor others' work knows. A worktree of yours already on its branch
--- is yours; otherwise the PR is someone else's and is checked out under ~/.hop/cache, linked to your
--- clone when you have one and to a fresh clone in ~/.hop/cache/repos when you do not. Others' PRs are
--- always fetched from `refs/pull/<number>/head` into `pr-<number>`, so PRs sharing a head branch never
--- compete for one local branch.
+--[[
+	Opens a PR that neither the cache nor others' work knows. A worktree of yours already on its branch
+	is yours; otherwise the PR is someone else's and is checked out under ~/.hop/cache, linked to your
+	clone when you have one and to a fresh clone in ~/.hop/cache/repos when you do not. Others' PRs are
+	always fetched from `refs/pull/<number>/head` into `pr-<number>`, so PRs sharing a head branch never
+	compete for one local branch.
+]]
 local function reference(
 	value: snapshot.Snapshot,
 	target: resolve.CheckoutTarget,
@@ -234,7 +247,11 @@ local function reference(
 			own.pullRequest = own.pullRequest or details
 			removePullRequest(value, details)
 			linkReused(own.worktree, details, crossRepository, options.runner)
-			return { entry = own, created = false, other = false }
+			return {
+				entry = own,
+				created = false,
+				other = false,
+			}
 		end
 	end
 
